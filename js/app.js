@@ -46,7 +46,13 @@
     sc.s.insertBefore(b, sc.body);
   }
 
+  /* phones get lighter 480p files */
+  var phone = window.matchMedia("(max-width: 600px), (max-height: 560px) and (pointer: coarse)").matches;
+
   function clip(sc, id, label) {
+    var glow = el("div", "glow");
+    still(glow, id);
+    sc.s.insertBefore(glow, sc.body);
     var box = el("div", "clip");
     var missing = el("span", "missing", "Клип ещё не готов");
     box.appendChild(missing);
@@ -59,7 +65,7 @@
     v.preload = "none";
     v.tabIndex = -1;
     v.setAttribute("aria-label", label);
-    v.dataset.src = "media/clips/" + id + ".mp4";
+    v.dataset.src = "media/clips" + (phone ? "-m/" : "/") + id + ".mp4";
     var play = el("button", "play", "Смотреть");
     play.type = "button";
     play.hidden = true;
@@ -76,7 +82,15 @@
     v.addEventListener("playing", function () { box.classList.add("is-playing"); play.hidden = true; });
     v.addEventListener("loadeddata", function () { missing.remove(); });
     poster.addEventListener("load", function () { missing.remove(); });
-    add(box, v, play);
+    var full = el("button", "full", "Во весь экран");
+    full.type = "button";
+    full.addEventListener("click", function () {
+      var open = v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen;
+      if (!open) return;
+      try { var done = open.call(v); if (done && done.catch) done.catch(function () {}); } catch (e) {}
+    });
+    v.addEventListener("error", function () { full.remove(); });
+    add(box, v, play, full);
     sc.s.insertBefore(box, sc.body);
     sc.s.classList.add("has-clip");
   }
@@ -287,9 +301,19 @@
         dot.style.top = clamp(d.y) * 100 + "%";
         dot.setAttribute("aria-label", "Смерть " + (i + 1) + (d.callout ? ": " + d.callout : ""));
         dot.setAttribute("aria-pressed", "false");
-        dot.addEventListener("click", function () { pick(d, dot); });
+        /* keyboard only: taps go to the nearest dot, see radar.onclick */
+        dot.addEventListener("click", function (e) { if (!e.detail) pick(d, dot); });
         radar.appendChild(dot);
       });
+      radar.onclick = function (e) {
+        if (!e.detail || !list.length) return;
+        var b = radar.getBoundingClientRect(), best = 0, min = Infinity;
+        list.forEach(function (d, i) {
+          var gap = Math.hypot(d.x * b.width - (e.clientX - b.left), d.y * b.height - (e.clientY - b.top));
+          if (gap < min) { min = gap; best = i; }
+        });
+        if (min < 44) pick(list[best], radar.querySelectorAll(".dot")[best]);
+      };
       var first = radar.querySelector(".dot");
       if (first) pick(list[0], first);
       else info.appendChild(el("p", null, "Точек пока нет"));
@@ -388,7 +412,12 @@
     screens.forEach(function (s, k) {
       var v = s.querySelector("video");
       if (!v) return;
-      if (Math.abs(k - current) <= 1) load(v);
+      if (k === current || k === current + 1) load(v);
+      else if (Math.abs(k - current) > 2 && v.getAttribute("src")) {
+        /* free the decoder: phones allow only a few */
+        v.pause(); v.removeAttribute("src"); v.load();
+        v.parentNode.classList.remove("is-playing");
+      }
       var box = v.parentNode.getBoundingClientRect();
       var seen = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
       var visible = k === current && seen > box.height * 0.4 && !document.hidden;
